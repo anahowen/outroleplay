@@ -33,8 +33,8 @@ async function currentActor(req, db) {
   if (!t) return null;
   const rows = await db.query(
     `SELECT u.id, u.username, u.pw_ver, u.must_change, m.data AS member,
-            (SELECT COALESCE(json_agg(d.id), '[]'::json) FROM docs d WHERE d.coll = 'departments' AND d.data->>'leaderId' = u.id) AS led
-       FROM users u LEFT JOIN docs m ON m.coll = 'members' AND m.id = u.id WHERE u.id = $1`, [t.u]);
+            (SELECT COALESCE(json_agg(d.id), '[]'::json) FROM gtarp_docs d WHERE d.coll = 'departments' AND d.data->>'leaderId' = u.id) AS led
+       FROM gtarp_users u LEFT JOIN gtarp_docs m ON m.coll = 'members' AND m.id = u.id WHERE u.id = $1`, [t.u]);
   const r = rows[0];
   if (!r || r.pw_ver !== t.v) return null;
   const m = r.member ? asJson(r.member) : null;
@@ -44,17 +44,17 @@ async function currentActor(req, db) {
 async function requireActor(req, db) { const a = await currentActor(req, db); if (!a) throw new HttpError(401, 'Sessão expirada. Entre novamente.', 'unauthorized'); return a; }
 
 // ---------- documentos ----------
-const getDocFn = db => async (coll, id) => { if (!id) return null; const r = await db.query('SELECT data FROM docs WHERE coll = $1 AND id = $2', [coll, String(id)]); return r[0] ? asJson(r[0].data) : null; };
-async function bump(db) { const r = await db.query(`UPDATE meta SET v = v + 1 WHERE k = 'version' RETURNING v`); return Number(r[0].v); }
+const getDocFn = db => async (coll, id) => { if (!id) return null; const r = await db.query('SELECT data FROM gtarp_docs WHERE coll = $1 AND id = $2', [coll, String(id)]); return r[0] ? asJson(r[0].data) : null; };
+async function bump(db) { const r = await db.query(`UPDATE gtarp_meta SET v = v + 1 WHERE k = 'version' RETURNING v`); return Number(r[0].v); }
 async function putDoc(db, coll, id, data) {
   const r = await db.query(
-    `WITH w AS (INSERT INTO docs (coll, id, data, updated_at) VALUES ($1, $2, $3::jsonb, $4)
+    `WITH w AS (INSERT INTO gtarp_docs (coll, id, data, updated_at) VALUES ($1, $2, $3::jsonb, $4)
                 ON CONFLICT (coll, id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at RETURNING 1)
-     UPDATE meta SET v = v + 1 WHERE k = 'version' RETURNING v`, [coll, id, JSON.stringify(data), Date.now()]);
+     UPDATE gtarp_meta SET v = v + 1 WHERE k = 'version' RETURNING v`, [coll, id, JSON.stringify(data), Date.now()]);
   return Number(r[0].v);
 }
 async function delDoc(db, coll, id) {
-  const r = await db.query(`WITH w AS (DELETE FROM docs WHERE coll = $1 AND id = $2 RETURNING 1) UPDATE meta SET v = v + 1 WHERE k = 'version' RETURNING v`, [coll, id]);
+  const r = await db.query(`WITH w AS (DELETE FROM gtarp_docs WHERE coll = $1 AND id = $2 RETURNING 1) UPDATE gtarp_meta SET v = v + 1 WHERE k = 'version' RETURNING v`, [coll, id]);
   return Number(r[0].v);
 }
 
@@ -70,8 +70,8 @@ async function applyWrite(db, actor, { op, c, id, data }) {
 }
 
 async function syncData(db, actor) {
-  const v = Number((await db.query(`SELECT v FROM meta WHERE k = 'version'`))[0].v);
-  const rows = await db.query('SELECT coll, id, data FROM docs');
+  const v = Number((await db.query(`SELECT v FROM gtarp_meta WHERE k = 'version'`))[0].v);
+  const rows = await db.query('SELECT coll, id, data FROM gtarp_docs');
   const by = {}; COLLS.forEach(c => { by[c] = []; });
   rows.forEach(r => { if (by[r.coll]) by[r.coll].push({ id: r.id, ...asJson(r.data) }); });
   const visBoards = new Set(by.boards.filter(b => visibleBoard(actor, b)).map(b => b.id));
@@ -93,7 +93,7 @@ const newId = () => 'u' + crypto.randomBytes(8).toString('hex');
 async function throttle(db, keys, check) {
   const now = Date.now();
   if (check) {
-    const rows = await db.query('SELECT k, n, until FROM attempts WHERE k = ANY($1)', [keys]);
+    const rows = await db.query('SELECT k, n, until FROM gtarp_attempts WHERE k = ANY($1)', [keys]);
     const locked = rows.find(r => Number(r.until) > now);
     if (locked) throw new HttpError(429, `Muitas tentativas. Aguarde ${Math.ceil((Number(locked.until) - now) / 1000)} s.`, 'rate_limited');
   }
@@ -103,12 +103,12 @@ async function recordFail(db, keys) {
   const now = Date.now();
   for (const k of keys) {
     const limit = k.startsWith('ip:') ? 25 : 5;
-    await db.query(`INSERT INTO attempts (k, n, until) VALUES ($1, 1, 0)
-      ON CONFLICT (k) DO UPDATE SET n = attempts.n + 1,
-        until = CASE WHEN attempts.n + 1 >= $3::int THEN $2::bigint + LEAST(900000, 30000 * POWER(2, LEAST(10, attempts.n + 1 - $3::int)))::bigint ELSE attempts.until END`, [k, now, limit]);
+    await db.query(`INSERT INTO gtarp_attempts (k, n, until) VALUES ($1, 1, 0)
+      ON CONFLICT (k) DO UPDATE SET n = gtarp_attempts.n + 1,
+        until = CASE WHEN gtarp_attempts.n + 1 >= $3::int THEN $2::bigint + LEAST(900000, 30000 * POWER(2, LEAST(10, gtarp_attempts.n + 1 - $3::int)))::bigint ELSE gtarp_attempts.until END`, [k, now, limit]);
   }
 }
-const clearFails = (db, keys) => db.query('DELETE FROM attempts WHERE k = ANY($1)', [keys]);
+const clearFails = (db, keys) => db.query('DELETE FROM gtarp_attempts WHERE k = ANY($1)', [keys]);
 const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
 
 async function handler(req, res) {
@@ -124,15 +124,15 @@ async function handler(req, res) {
 
     // ----- autenticação -----
     if (r === 'auth/status' && method === 'GET') {
-      const n = Number((await db.query('SELECT COUNT(*)::int AS n FROM users'))[0].n);
+      const n = Number((await db.query('SELECT COUNT(*)::int AS n FROM gtarp_users'))[0].n);
       const s = await getDocFn(db)('settings', 'app');
       return send(res, 200, { hasUsers: n > 0, name: (s && s.name) || '' });
     }
     if (r === 'auth/setup' && method === 'POST') {
       const b = await readJson(req);
       const name = cleanName(b.name), username = cleanUser(b.username), pw = cleanPw(b.password), id = newId();
-      const ins = await db.query(`INSERT INTO users (id, username, pw_hash, pw_ver, must_change, created_at)
-        SELECT $1, $2, $3, 1, false, $4 WHERE NOT EXISTS (SELECT 1 FROM users) RETURNING id`, [id, username, await A.hashPassword(pw), Date.now()]);
+      const ins = await db.query(`INSERT INTO gtarp_users (id, username, pw_hash, pw_ver, must_change, created_at)
+        SELECT $1, $2, $3, 1, false, $4 WHERE NOT EXISTS (SELECT 1 FROM gtarp_users) RETURNING id`, [id, username, await A.hashPassword(pw), Date.now()]);
       if (!ins.length) throw new HttpError(409, 'Já existe um administrador. Recarregue a página para entrar.');
       await putDoc(db, 'members', id, { name, username, cargo: '', departmentId: null, role: 'admin', active: true, createdAt: Date.now() });
       A.setCookie(res, req, A.makeToken(id, 1));
@@ -143,7 +143,7 @@ async function handler(req, res) {
       if (!username || !pw || pw.length > 256) throw new HttpError(400, 'Informe usuário e senha.');
       const keys = [`u:${username}`, `ip:${clientIp(req)}`];
       await throttle(db, keys, true);
-      const u = (await db.query('SELECT id, username, pw_hash, pw_ver, must_change FROM users WHERE username = $1', [username]))[0];
+      const u = (await db.query('SELECT id, username, pw_hash, pw_ver, must_change FROM gtarp_users WHERE username = $1', [username]))[0];
       const ok = u ? await A.verifyPassword(pw, u.pw_hash) : (await A.fakeVerify(pw), false);
       if (!ok) { await recordFail(db, keys); throw new HttpError(401, 'Usuário ou senha inválidos.', 'bad_credentials'); }
       const m = await getDocFn(db)('members', u.id);
@@ -160,11 +160,11 @@ async function handler(req, res) {
     if (r === 'auth/me' && method === 'GET') return send(res, 200, { id: actor.id, username: actor.username, mustChange: actor.mustChange });
     if (r === 'auth/password' && method === 'POST') {
       const b = await readJson(req), next = cleanPw(b.next);
-      const u = (await db.query('SELECT pw_hash, pw_ver FROM users WHERE id = $1', [actor.id]))[0];
+      const u = (await db.query('SELECT pw_hash, pw_ver FROM gtarp_users WHERE id = $1', [actor.id]))[0];
       if (!(await A.verifyPassword(String(b.current || ''), u.pw_hash))) throw new HttpError(400, 'Senha atual incorreta.', 'bad_current');
       if (next === b.current) throw new HttpError(400, 'Escolha uma senha diferente da atual.');
       const ver = u.pw_ver + 1;
-      await db.query('UPDATE users SET pw_hash = $1, pw_ver = $2, must_change = false WHERE id = $3', [await A.hashPassword(next), ver, actor.id]);
+      await db.query('UPDATE gtarp_users SET pw_hash = $1, pw_ver = $2, must_change = false WHERE id = $3', [await A.hashPassword(next), ver, actor.id]);
       A.setCookie(res, req, A.makeToken(actor.id, ver));
       return send(res, 200, { ok: true });
     }
@@ -176,7 +176,7 @@ async function handler(req, res) {
       const dept = b.departmentId ? String(b.departmentId) : null;
       if (dept && !(await getDocFn(db)('departments', dept))) throw new Invalid('Departamento inexistente.');
       const id = newId();
-      try { await db.query('INSERT INTO users (id, username, pw_hash, pw_ver, must_change, created_at) VALUES ($1, $2, $3, 1, true, $4)', [id, username, await A.hashPassword(pw), Date.now()]); }
+      try { await db.query('INSERT INTO gtarp_users (id, username, pw_hash, pw_ver, must_change, created_at) VALUES ($1, $2, $3, 1, true, $4)', [id, username, await A.hashPassword(pw), Date.now()]); }
       catch (e) { if (/unique|duplicate/i.test(String(e.message))) throw new HttpError(409, 'Este usuário já existe.'); throw e; }
       const v = await putDoc(db, 'members', id, { name, username, cargo: String(b.cargo || '').slice(0, 60), departmentId: dept, role, active: true, createdAt: Date.now() });
       return send(res, 200, { id, v });
@@ -187,7 +187,7 @@ async function handler(req, res) {
       if (!target) throw new HttpError(404, 'Usuário não encontrado.');
       if (!(actor.role === 'admin' || (actor.role === 'manager' && target.role !== 'admin'))) throw new Forbidden();
       const pw = cleanPw((await readJson(req)).password);
-      await db.query('UPDATE users SET pw_hash = $1, pw_ver = pw_ver + 1, must_change = true WHERE id = $2', [await A.hashPassword(pw), m[1]]);
+      await db.query('UPDATE gtarp_users SET pw_hash = $1, pw_ver = pw_ver + 1, must_change = true WHERE id = $2', [await A.hashPassword(pw), m[1]]);
       return send(res, 200, { ok: true });
     }
     if ((m = r.match(/^users\/([^/]+)$/)) && method === 'DELETE') {
@@ -195,14 +195,14 @@ async function handler(req, res) {
       if (!target) throw new HttpError(404, 'Usuário não encontrado.');
       if (m[1] === actor.id) throw new Forbidden('Você não pode remover a si mesmo.');
       if (!(actor.role === 'admin' || (actor.role === 'manager' && target.role !== 'admin'))) throw new Forbidden();
-      await db.query('DELETE FROM users WHERE id = $1', [m[1]]);
+      await db.query('DELETE FROM gtarp_users WHERE id = $1', [m[1]]);
       const v = await putDoc(db, 'members', m[1], { ...target, active: false, departmentId: null });
       return send(res, 200, { ok: true, v });
     }
 
     // ----- dados -----
     if (r === 'sync' && method === 'GET') {
-      const cur = Number((await db.query(`SELECT v FROM meta WHERE k = 'version'`))[0].v);
+      const cur = Number((await db.query(`SELECT v FROM gtarp_meta WHERE k = 'version'`))[0].v);
       if (String(cur) === url.searchParams.get('v')) return send(res, 200, { v: cur, unchanged: true });
       return send(res, 200, await syncData(db, actor));
     }
@@ -222,11 +222,11 @@ async function handler(req, res) {
       const name = String(url.searchParams.get('name') || 'arquivo').replace(/[\r\n"\\/]/g, '_').slice(0, 120);
       const type = String(url.searchParams.get('type') || 'application/octet-stream').slice(0, 100);
       const id = 'f' + crypto.randomBytes(10).toString('hex');
-      await db.query('INSERT INTO files (id, name, type, size, data_b64, owner, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)', [id, name, type, raw.length, raw.toString('base64'), actor.id, Date.now()]);
+      await db.query('INSERT INTO gtarp_files (id, name, type, size, data_b64, owner, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)', [id, name, type, raw.length, raw.toString('base64'), actor.id, Date.now()]);
       return send(res, 200, { id, contentType: type, sizeBytes: raw.length });
     }
     if ((m = r.match(/^files\/([A-Za-z0-9]+)$/)) && method === 'GET') {
-      const f = (await db.query('SELECT name, type, data_b64 FROM files WHERE id = $1', [m[1]]))[0];
+      const f = (await db.query('SELECT name, type, data_b64 FROM gtarp_files WHERE id = $1', [m[1]]))[0];
       if (!f) throw new HttpError(404, 'Arquivo não encontrado.');
       const buf = Buffer.from(f.data_b64, 'base64');
       const inline = /^image\/(png|jpe?g|gif|webp)$/.test(f.type);
