@@ -1,0 +1,13 @@
+{
+  "name": "gtarp-ops",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plataforma de gestão de equipe (Kanban) para servidor de GTA RP — Vercel + Postgres",
+  "scripts": {
+    "dev": "node dev.js",
+    "test": "node --test test/api.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": { "@neondatabase/serverless": "^1.0.0" },
+  "devDependencies": { "@electric-sql/pglite": "^0.3.0" }
+}
