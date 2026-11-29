@@ -41,7 +41,7 @@ async function currentActor(req, db) {
   if (!m || m.active === false) return null;
   const role = ROLES.includes(m.role) ? m.role : 'leader'; // contas antigas sem cargo válido ficam com o menor acesso
   const led = asJson(r.led) || [];
-  const managed = role === 'manager' ? [...new Set([m.departmentId, ...led].filter(Boolean))] : [];
+  const managed = role === 'manager' ? [...new Set([m.departmentId, ...(Array.isArray(m.deptIds) ? m.deptIds : []), ...led].filter(Boolean))] : [];
   return { id: r.id, username: r.username, mustChange: r.must_change, role, departmentId: m.departmentId || null, managed, member: m };
 }
 async function requireActor(req, db) { const a = await currentActor(req, db); if (!a) throw new HttpError(401, 'Sessão expirada. Entre novamente.', 'unauthorized'); return a; }

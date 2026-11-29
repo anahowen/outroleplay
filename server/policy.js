@@ -43,7 +43,7 @@ async function members({ actor: a, op, id, data, existing: ex }) {
   plain(data);
   const self = id === a.id, tRole = ex.role || 'leader', allowed = new Set();
   if (self) ['name', 'cargo', 'photo'].forEach(k => allowed.add(k));
-  if (isAdm(a)) { ['name', 'cargo', 'departmentId'].forEach(k => allowed.add(k)); if (!self) allowed.add('role'); }
+  if (isAdm(a)) { ['name', 'cargo', 'departmentId', 'deptIds'].forEach(k => allowed.add(k)); if (!self) allowed.add('role'); }
   else if (a.role === 'manager' && 'departmentId' in data && tRole !== 'admin' && !self) {
     // Coordenador: adiciona ao seu departamento quem está sem departamento (ou já é do dele) e remove quem é do dele
     const nd = data.departmentId, mine = a.managed || [];
@@ -56,6 +56,7 @@ async function members({ actor: a, op, id, data, existing: ex }) {
     else if (k === 'cargo') out.cargo = str(v, 60, { name: 'cargo' }).trim();
     else if (k === 'photo') out.photo = v == null ? null : str(v, 80, { name: 'foto' });
     else if (k === 'departmentId') out.departmentId = optId(v);
+    else if (k === 'deptIds') out.deptIds = [...new Set(idArr(v, 30))]; // departamentos adicionais (Coordenador)
     else if (k === 'role') out.role = oneOf(v, ROLES);
   }
   return out;

@@ -125,6 +125,15 @@ test('permissões de escrita no servidor', async () => {
   assert.equal((await W(mgr, 'update', 'members', ids.admin, { departmentId: 'dA' })).status, 403, 'não mexe na Diretoria');
   assert.equal((await W(mgr, 'update', 'members', semDept, { role: 'manager' })).status, 403);
   assert.equal((await W(mgr, 'update', 'members', semDept, { name: 'Outro nome' })).status, 403);
+  // Coordenador com mais de um departamento (deptIds): só a Diretoria define
+  assert.equal((await W(mgr, 'update', 'members', ids.mgr, { deptIds: ['dB'] })).status, 403, 'coordenador não se dá departamentos');
+  assert.equal((await W(admin, 'update', 'members', ids.mgr, { deptIds: ['dB', 'dB'] })).status, 200);
+  assert.equal((await W(mgr, 'update', 'cards', 'k3', { title: 'Agora pode' })).status, 200, 'passa a gerenciar B');
+  assert.equal((await W(mgr, 'update', 'departments', 'dB', { description: 'ok' })).status, 200);
+  assert.ok((await mgr.get('/api/sync')).body.data.boards.some(b => b.id === 'bB'), 'passa a ver o quadro de B');
+  assert.equal((await W(mgr, 'set', 'boards', 'bL4', { name: 'Em B', departmentId: 'dB', columns: [{ id: 'c', name: 'a', kind: 'todo' }] })).status, 200);
+  assert.equal((await W(admin, 'update', 'members', ids.mgr, { deptIds: [] })).status, 200);
+  assert.equal((await W(mgr, 'update', 'departments', 'dB', { description: 'x' })).status, 403, 'voltou a só A');
   // só a Diretoria altera papéis
   assert.equal((await W(admin, 'update', 'members', ids.mem, { role: 'member' })).status, 400, 'papel removido não existe mais');
   assert.equal((await W(admin, 'update', 'members', ids.mem, { role: 'leader' })).status, 200);

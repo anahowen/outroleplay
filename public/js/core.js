@@ -143,7 +143,9 @@ const isMgr = isAdm; // gestão global (tudo) = Diretoria
 const myDept = () => (S.members[S.me.id] || {}).departmentId || null;
 const ledDepts = () => Object.values(S.departments).filter(d => d.leaderId === S.me.id).map(d => d.id);
 // Coordenador gerencia o próprio departamento (e os que ele é responsável)
-const managedDepts = () => isCoord() ? [...new Set([myDept(), ...ledDepts()].filter(Boolean))] : [];
+const managedDepts = () => isCoord() ? [...new Set([myDept(), ...((S.members[S.me.id] || {}).deptIds || []), ...ledDepts()].filter(Boolean))] : [];
+// pertence ao departamento: principal, ou (se Coordenador) um dos adicionais
+const inDept = (m, id) => m.departmentId === id || (m.role === 'manager' && (m.deptIds || []).includes(id));
 const canManageDept = id => isAdm() || (!!id && managedDepts().includes(id));
 const canCreateBoard = () => isAdm() || isCoord();
 const canSeeBoard = b => isAdm() || !b.departmentId || b.departmentId === myDept() || managedDepts().includes(b.departmentId);
