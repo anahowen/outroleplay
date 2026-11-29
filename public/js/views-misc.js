@@ -4,7 +4,7 @@
    ============================================================ */
 
 // ---------- DESENVOLVIMENTO ----------
-const canEditDev = r => S.canWrite && (isMgr() || isLeader() || r.assigneeId === S.me.id || r.createdBy === S.me.id);
+const canEditDev = r => S.canWrite && (isAdm() || isCoord() || r.assigneeId === S.me.id || r.createdBy === S.me.id);
 V.dev = () => {
   const f = S.f.dev;
   let list = Object.values(S.dev);
@@ -50,7 +50,7 @@ M.dev = p => {
     <div class="field"><label class="f">Prioridade</label><select name="prio" ${d}>${optList(PRIORITIES, r ? r.priority : 'media')}</select></div>
     <div class="field"><label class="f">Prazo</label><input type="date" name="due" value="${esc(r ? r.due || '' : '')}" ${d}></div></div>
     ${r ? `<div class="faint" style="font-size:12px">Criado por ${esc(nameOf(r.createdBy))} ${r.createdAt ? ago(r.createdAt) : ''}</div>` : ''}</div>
-    <div class="dlg-foot">${r && (isMgr() || r.createdBy === S.me.id) ? `<button class="btn danger" style="margin-right:auto" data-act="devDelete" data-id="${esc(r.id)}">Excluir</button>` : ''}<button class="btn" data-act="closeModal">${ed ? 'Cancelar' : 'Fechar'}</button>${ed ? `<button class="btn primary" data-act="devSave" data-id="${esc(r ? r.id : '')}">Salvar</button>` : ''}</div>` };
+    <div class="dlg-foot">${r && (isAdm() || r.createdBy === S.me.id) ? `<button class="btn danger" style="margin-right:auto" data-act="devDelete" data-id="${esc(r.id)}">Excluir</button>` : ''}<button class="btn" data-act="closeModal">${ed ? 'Cancelar' : 'Fechar'}</button>${ed ? `<button class="btn primary" data-act="devSave" data-id="${esc(r ? r.id : '')}">Salvar</button>` : ''}</div>` };
 };
 ACT.newDev = () => openModal('dev', {});
 ACT.editDev = el => { if (el.closest && 0) return; openModal('dev', { id: el.dataset.id }); };
@@ -120,7 +120,7 @@ ACT.sugComment = async el => {
   const s = S.suggestions[id];
   if (await run(() => col('comments').add({ parentType: 'suggestion', parentId: id, by: S.me.id, text, at: Date.now() }))) { notify([s.authorId], 'comment', `comentou na sua sugestão “${s.title}”`, { view: 'suggestions' }); notify(mentionIds(text), 'mention', `mencionou você em uma sugestão`, { view: 'suggestions' }); }
 };
-ACT.sugDelete = async el => { const s = S.suggestions[el.dataset.id]; if (!(await ask('Excluir sugestão', `Excluir “${s.title}”?`, 'Excluir', true))) return; run(async () => { for (const c of Object.values(S.comments).filter(x => x.parentId === s.id)) await col('comments').doc(c.id).delete(); for (const v of Object.values(S.votes).filter(x => x.sid === s.id)) await col('votes').doc(v.id).delete(); await col('suggestions').doc(s.id).delete(); }); };
+ACT.sugDelete = async el => { const s = S.suggestions[el.dataset.id]; if (!(await ask('Excluir sugestão', `Excluir “${s.title}”?`, 'Excluir', true))) return; run(() => col('suggestions').doc(s.id).delete(), 'Sugestão excluída'); }; // votos e comentários são apagados junto, no servidor
 
 // ---------- NOTIFICAÇÕES ----------
 const NOTIF_ICON = { assign: 'user', comment: 'comment', mention: 'at', due: 'clock', sug: 'suggestions' };

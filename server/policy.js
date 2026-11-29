@@ -4,14 +4,15 @@
  * Cada função recebe { actor, op, id, data, existing, getDoc } e devolve o documento final a gravar
  * (ou null para exclusão). Qualquer violação lança Forbidden.
  *
- * actor = { id, role: 'admin'|'manager'|'leader'|'member', departmentId, led: [ids de departamentos que lidera] }
+ * actor = { id, role: 'admin' (Diretoria) | 'manager' (Coordenador) | 'leader' (Administração), departmentId, managed: [ids de departamentos que gerencia] }
+ * Diretoria: tudo. Coordenador: gerencia o(s) próprio(s) departamento(s) e vota. Administração: vê quadros do seu departamento e gerais, atualiza tarefas suas.
  */
 class Forbidden extends Error { constructor(msg = 'Você não tem permissão para esta ação.') { super(msg); this.status = 403; this.code = 'forbidden'; } }
 class Invalid extends Error { constructor(msg = 'Dados inválidos.') { super(msg); this.status = 400; this.code = 'invalid'; } }
 const deny = m => { throw new Forbidden(m); };
 const bad = m => { throw new Invalid(m); };
 
-const ROLES = ['admin', 'manager', 'leader', 'member'];
+const ROLES = ['admin', 'manager', 'leader'];
 const PRIO = ['baixa', 'media', 'alta', 'urgente'];
 const KINDS = ['todo', 'doing', 'review', 'done'];
 const DEV_TYPES = ['sistema', 'atualizacao', 'bug', 'melhoria', 'implementacao', 'teste'];
@@ -21,14 +22,15 @@ const ID_RE = /^[A-Za-z0-9_.:@+~-]{1,120}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-const isMgr = a => a.role === 'admin' || a.role === 'manager';
-const leads = (a, dept) => !!dept && a.led.includes(dept);
+const isAdm = a => a.role === 'admin';
+// Diretoria gerencia tudo; Coordenador gerencia apenas os departamentos em a.managed
+const mgrOf = (a, dept) => isAdm(a) || (!!dept && (a.managed || []).includes(dept));
 const str = (v, max, { min = 0, name = 'campo' } = {}) => { if (typeof v !== 'string' || v.length > max || v.trim().length < min) bad(`Valor inválido para ${name}.`); return v; };
 const optId = v => { if (v == null || v === '') return null; if (typeof v !== 'string' || !ID_RE.test(v)) bad('Identificador inválido.'); return v; };
 const idArr = (v, max) => { if (!Array.isArray(v) || v.length > max || !v.every(x => typeof x === 'string' && ID_RE.test(x))) bad('Lista inválida.'); return v; };
 const num = v => { if (typeof v !== 'number' || !Number.isFinite(v)) bad('Número inválido.'); return v; };
 const oneOf = (v, list) => { if (!list.includes(v)) bad('Valor não permitido.'); return v; };
-const visibleBoard = (a, b) => isMgr(a) || !b.departmentId || b.departmentId === a.departmentId || leads(a, b.departmentId);
+const visibleBoard = (a, b) => isAdm(a) || !b.departmentId || b.departmentId === a.departmentId || (a.managed || []).includes(b.departmentId);
 
 function onlyKeys(data, allowed) {
   for (const k of Object.keys(data)) if (!allowed.includes(k)) deny(`Campo não permitido: ${k}`);
@@ -39,13 +41,13 @@ function plain(data) { if (!data || typeof data !== 'object' || Array.isArray(da
 async function members({ actor: a, op, id, data, existing: ex }) {
   if (op !== 'update' || !ex) deny();
   plain(data);
-  const self = id === a.id, tRole = ex.role || 'member', allowed = new Set();
+  const self = id === a.id, tRole = ex.role || 'leader', allowed = new Set();
   if (self) ['name', 'cargo', 'photo'].forEach(k => allowed.add(k));
-  if (isMgr(a) && (a.role === 'admin' || tRole !== 'admin')) ['name', 'cargo', 'departmentId'].forEach(k => allowed.add(k));
-  if (a.role === 'admin' && !self) allowed.add('role');
-  if (!isMgr(a) && a.led.length && 'departmentId' in data) {
-    const nd = data.departmentId;
-    if ((nd && a.led.includes(nd)) || (!nd && a.led.includes(ex.departmentId))) allowed.add('departmentId');
+  if (isAdm(a)) { ['name', 'cargo', 'departmentId'].forEach(k => allowed.add(k)); if (!self) allowed.add('role'); }
+  else if (a.role === 'manager' && 'departmentId' in data && tRole !== 'admin' && !self) {
+    // Coordenador: adiciona ao seu departamento quem está sem departamento (ou já é do dele) e remove quem é do dele
+    const nd = data.departmentId, mine = a.managed || [];
+    if ((nd && mine.includes(nd) && (!ex.departmentId || mine.includes(ex.departmentId))) || (!nd && mine.includes(ex.departmentId))) allowed.add('departmentId');
   }
   onlyKeys(data, [...allowed]);
   const out = { ...ex };
@@ -60,7 +62,7 @@ async function members({ actor: a, op, id, data, existing: ex }) {
 }
 
 async function departments({ actor: a, op, id, data, existing: ex }) {
-  if (op === 'delete') { if (!isMgr(a) || !ex) deny(); return null; }
+  if (op === 'delete') { if (!isAdm(a) || !ex) deny(); return null; }
   plain(data);
   const clean = d => {
     const o = {};
@@ -70,8 +72,8 @@ async function departments({ actor: a, op, id, data, existing: ex }) {
     if ('leaderId' in d) o.leaderId = optId(d.leaderId);
     return o;
   };
-  if (!ex) { if (!isMgr(a)) deny(); onlyKeys(data, ['name', 'description', 'color', 'leaderId', 'createdAt']); const c = clean(data); if (!c.name) bad('Informe o nome.'); return { description: '', leaderId: null, color: '#8A8F98', ...c, createdAt: Date.now() }; }
-  if (!isMgr(a) && !a.led.includes(id)) deny();
+  if (!ex) { if (!isAdm(a)) deny(); onlyKeys(data, ['name', 'description', 'color', 'leaderId', 'createdAt']); const c = clean(data); if (!c.name) bad('Informe o nome.'); return { description: '', leaderId: null, color: '#8A8F98', ...c, createdAt: Date.now() }; }
+  if (!mgrOf(a, id)) deny();
   onlyKeys(data, ['name', 'description', 'color', 'leaderId']);
   return { ...ex, ...clean(data) };
 }
@@ -81,19 +83,19 @@ function validColumns(cols) {
   return cols.map(c => { if (!c || typeof c !== 'object') bad('Coluna inválida.'); return { id: str(c.id, 40, { min: 1 }), name: str(c.name, 60, { min: 1 }), kind: oneOf(c.kind, KINDS) }; });
 }
 async function boards({ actor: a, op, id, data, existing: ex }) {
-  if (op === 'delete') { if (!ex || !(isMgr(a) || leads(a, ex.departmentId))) deny(); return null; }
+  if (op === 'delete') { if (!ex || !mgrOf(a, ex.departmentId)) deny(); return null; }
   plain(data);
   if (!ex) {
     const dept = optId(data.departmentId);
-    if (!(isMgr(a) || leads(a, dept))) deny();
+    if (!mgrOf(a, dept)) deny();
     onlyKeys(data, ['name', 'departmentId', 'columns', 'createdAt', 'createdBy']);
     return { name: str(data.name, 60, { min: 1, name: 'nome' }).trim(), departmentId: dept, columns: validColumns(data.columns), createdAt: Date.now(), createdBy: a.id };
   }
-  if (!(isMgr(a) || leads(a, ex.departmentId))) deny();
+  if (!mgrOf(a, ex.departmentId)) deny();
   onlyKeys(data, ['name', 'departmentId', 'columns']);
   const out = { ...ex };
   if ('name' in data) out.name = str(data.name, 60, { min: 1, name: 'nome' }).trim();
-  if ('departmentId' in data) { const d = optId(data.departmentId); if (!(isMgr(a) || leads(a, d))) deny(); out.departmentId = d; }
+  if ('departmentId' in data) { const d = optId(data.departmentId); if (!mgrOf(a, d)) deny(); out.departmentId = d; }
   if ('columns' in data) out.columns = validColumns(data.columns);
   return out;
 }
@@ -128,7 +130,7 @@ const cardDept = (c, b) => c.departmentId || (b && b.departmentId) || null;
 async function cards({ actor: a, op, id, data, existing: ex, getDoc }) {
   if (op === 'delete') {
     if (!ex) deny(); const b = await getDoc('boards', ex.boardId);
-    if (!(isMgr(a) || leads(a, cardDept(ex, b)) || ex.createdBy === a.id)) deny(); return null;
+    if (!(mgrOf(a, cardDept(ex, b)) || ex.createdBy === a.id)) deny(); return null;
   }
   plain(data);
   if (!ex) {
@@ -142,7 +144,7 @@ async function cards({ actor: a, op, id, data, existing: ex, getDoc }) {
   }
   const b = await getDoc('boards', ex.boardId);
   if (!b) deny();
-  if (!(isMgr(a) || leads(a, cardDept(ex, b)) || (ex.assignees || []).includes(a.id) || ex.createdBy === a.id)) deny();
+  if (!(mgrOf(a, cardDept(ex, b)) || (ex.assignees || []).includes(a.id) || ex.createdBy === a.id)) deny();
   onlyKeys(data, CARD_KEYS.filter(k => !['boardId', 'createdAt', 'createdBy'].includes(k)));
   const out = cleanCard(data, { ...ex });
   if ('columnId' in data && !b.columns.some(x => x.id === out.columnId)) bad('Coluna inexistente.');
@@ -150,13 +152,13 @@ async function cards({ actor: a, op, id, data, existing: ex, getDoc }) {
 }
 
 async function labels({ actor: a, op, id, data, existing: ex }) {
-  if (op === 'delete') { if (!isMgr(a) || !ex) deny(); return null; }
+  if (op === 'delete') { if (!isAdm(a) || !ex) deny(); return null; }
   plain(data); onlyKeys(data, ['name', 'color']);
   const out = { ...(ex || {}) };
   if ('name' in data) out.name = str(data.name, 24, { min: 1, name: 'nome' }).trim();
   if ('color' in data) { if (!COLOR_RE.test(data.color)) bad('Cor inválida.'); out.color = data.color; }
   if (!ex) { if (!out.name || !out.color) bad('Informe nome e cor.'); return out; }
-  if (!isMgr(a)) deny();
+  if (!isAdm(a)) deny();
   return out;
 }
 
@@ -176,19 +178,19 @@ function cleanDev(d, out = {}) {
   return out;
 }
 async function dev({ actor: a, op, data, existing: ex }) {
-  if (op === 'delete') { if (!ex || !(isMgr(a) || ex.createdBy === a.id)) deny(); return null; }
+  if (op === 'delete') { if (!ex || !(isAdm(a) || ex.createdBy === a.id)) deny(); return null; }
   plain(data);
   if (!ex) { onlyKeys(data, DEV_KEYS); const c = cleanDev(data); if (!c.title || !c.type) bad('Dados incompletos.'); return { status: 'backlog', priority: 'media', description: '', assigneeId: null, due: '', ...c, createdBy: a.id, createdAt: Date.now() }; }
-  if (!(isMgr(a) || a.led.length || ex.assigneeId === a.id || ex.createdBy === a.id)) deny();
+  if (!(isAdm(a) || a.role === 'manager' || ex.assigneeId === a.id || ex.createdBy === a.id)) deny();
   onlyKeys(data, DEV_KEYS.filter(k => !['createdAt', 'createdBy'].includes(k)));
   return cleanDev(data, { ...ex });
 }
 
 async function suggestions({ actor: a, op, data, existing: ex }) {
-  if (op === 'delete') { if (!ex || !(isMgr(a) || ex.authorId === a.id)) deny(); return null; }
+  if (op === 'delete') { if (!ex || !(isAdm(a) || ex.authorId === a.id)) deny(); return null; }
   plain(data);
   if (!ex) { onlyKeys(data, ['title', 'description', 'authorId', 'status', 'createdAt']); return { title: str(data.title, 120, { min: 1, name: 'título' }).trim(), description: str(data.description || '', 1500), authorId: a.id, status: 'pendente', createdAt: Date.now() }; }
-  if (!isMgr(a)) deny();
+  if (!isAdm(a)) deny(); // só a Diretoria aprova, rejeita e encaminha
   onlyKeys(data, ['status', 'decidedBy', 'devId']);
   const out = { ...ex };
   if ('status' in data) { out.status = oneOf(data.status, SUG_STATUS); out.decidedBy = a.id; }
@@ -205,7 +207,7 @@ async function votes({ actor: a, op, id, data, existing: ex }) {
 }
 
 async function comments({ actor: a, op, data, existing: ex, getDoc }) {
-  if (op === 'delete') { if (!ex || !(ex.by === a.id || isMgr(a))) deny(); return null; }
+  if (op === 'delete') { if (!ex || !(ex.by === a.id || isAdm(a))) deny(); return null; }
   if (op !== 'set' || ex) deny();
   plain(data); onlyKeys(data, ['parentType', 'parentId', 'by', 'text', 'at']);
   const type = oneOf(data.parentType, ['card', 'suggestion']), pid = optId(data.parentId);
@@ -244,4 +246,4 @@ async function settings({ actor: a, op, id, data, existing: ex }) {
 }
 
 const POLICY = { members, departments, boards, cards, labels, dev, suggestions, votes, comments, notifications, activity, settings };
-module.exports = { POLICY, Forbidden, Invalid, ID_RE, ROLES, isMgr, visibleBoard };
+module.exports = { POLICY, Forbidden, Invalid, ID_RE, ROLES, isAdm, visibleBoard };

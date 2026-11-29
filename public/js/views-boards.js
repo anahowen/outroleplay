@@ -195,10 +195,10 @@ ACT.promptOk = () => { const v = $('#prompt-in').value.trim(); if (!v) return; c
 // ---------- modal: novo quadro / editar ----------
 M.board = p => {
   const b = p.id ? S.boards[p.id] : null;
-  const depts = isMgr() ? deptList() : deptList().filter(d => ledDepts().includes(d.id));
+  const depts = isAdm() ? deptList() : deptList().filter(d => managedDepts().includes(d.id));
   return { cls: '', html: `${dlgHead(b ? 'Editar quadro' : 'Novo quadro')}<div class="dlg-body" data-form>
     <div class="field"><label class="f">Nome</label><input type="text" name="name" value="${esc(b ? b.name : '')}" maxlength="60" data-autofocus data-enter="boardSave"></div>
-    <div class="field"><label class="f">Departamento</label><select name="dept">${isMgr() ? '<option value="">Geral (toda a equipe)</option>' : ''}${depts.map(d => `<option value="${esc(d.id)}" ${b && b.departmentId === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div></div>
+    <div class="field"><label class="f">Departamento</label><select name="dept">${isAdm() ? '<option value="">Geral (toda a equipe)</option>' : ''}${depts.map(d => `<option value="${esc(d.id)}" ${b && b.departmentId === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></div></div>
     <div class="dlg-foot">${b ? `<button class="btn danger" style="margin-right:auto" data-act="boardDelete" data-id="${esc(b.id)}">Excluir quadro</button>` : ''}<button class="btn" data-act="closeModal">Cancelar</button><button class="btn primary" data-act="boardSave" data-id="${esc(b ? b.id : '')}">Salvar</button></div>` };
 };
 ACT.newBoard = () => openModal('board', {});

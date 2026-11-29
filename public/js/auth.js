@@ -17,7 +17,7 @@ function showAuth(mode, msg = '') {
   if (mode === 'fatal') { host.innerHTML = `<div class="card auth-card"><h2>Não foi possível iniciar</h2><p class="muted" style="margin:8px 0 0">${esc(msg)}</p></div>`; return; }
   host.innerHTML = `<div class="card auth-card"><div class="brand"><div class="brand-mark">${esc(ini)}</div><div><div class="brand-name">${esc(name)}</div><div class="brand-sub">Gestão da equipe</div></div></div>
     <h2>${setup ? 'Criar administrador' : 'Entrar'}</h2>
-    <p class="muted">${setup ? 'Nenhuma conta existe ainda. O primeiro cadastro será o Administrador da plataforma.' : 'Use o usuário e a senha fornecidos pelo administrador.'}</p>
+    <p class="muted">${setup ? 'Nenhuma conta existe ainda. O primeiro cadastro será a Diretoria da plataforma.' : 'Use o usuário e a senha fornecidos pela Diretoria.'}</p>
     ${setup ? `<div class="field"><label class="f">Nome completo</label><input type="text" id="au-name" maxlength="60" autocomplete="name"></div>` : ''}
     <div class="field"><label class="f">Usuário</label><input type="text" id="au-user" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" ${setup ? '' : 'data-autofocus'}></div>
     <div class="field"><label class="f">Senha</label><input type="password" id="au-pass" autocomplete="${setup ? 'new-password' : 'current-password'}" ${setup ? '' : 'data-enter="authSubmit"'} style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px 11px;font-size:13px;outline:none"></div>
@@ -76,12 +76,12 @@ ACT.logout = () => logout();
 
 // ---------- novo integrante (conta) ----------
 M.newAccount = p => {
-  const roles = isAdm() ? ROLES : { member: ROLES.member, leader: ROLES.leader };
+  const roles = ROLES;
   return { cls: '', html: `${dlgHead('Novo integrante')}<div class="dlg-body" data-form>
     <div class="field"><label class="f">Nome completo</label><input type="text" name="name" maxlength="60" data-autofocus></div>
     <div class="row"><div class="field"><label class="f">Usuário (login)</label><input type="text" name="username" maxlength="32" autocapitalize="none" spellcheck="false" placeholder="ex.: joao.silva"></div>
     <div class="field"><label class="f">Senha temporária</label><input type="text" name="pw" value="${esc(genPw())}" spellcheck="false"></div></div>
-    <div class="row"><div class="field"><label class="f">Nível de acesso</label><select name="role">${optList(roles, 'member')}</select></div>
+    <div class="row"><div class="field"><label class="f">Nível de acesso</label><select name="role">${optList(roles, 'leader')}</select></div>
     <div class="field"><label class="f">Departamento</label><select name="dept">${deptOpts('', 'Sem departamento')}</select></div></div>
     <div class="field"><label class="f">Cargo</label><input type="text" name="cargo" maxlength="60" placeholder="Ex.: Desenvolvedor Lua"></div>
     <div class="faint" style="font-size:12px">A pessoa será obrigada a trocar a senha no primeiro acesso.</div></div>
@@ -89,7 +89,7 @@ M.newAccount = p => {
 };
 ACT.newAccount = () => openModal('newAccount', {});
 ACT.accountSave = async el => {
-  const root = $('#modal'), name = val(root, 'name'), username = normUser(val(root, 'username')), pw = val(root, 'pw'), role = val(root, 'role') || 'member';
+  const root = $('#modal'), name = val(root, 'name'), username = normUser(val(root, 'username')), pw = val(root, 'pw'), role = val(root, 'role') || 'leader';
   if (!name) return toast('Informe o nome.', 'bad');
   if (username.length < 3) return toast('Usuário inválido (mín. 3 caracteres: letras, números, . - _).', 'bad');
   if (pw.length < 8) return toast('A senha temporária precisa ter ao menos 8 caracteres.', 'bad');

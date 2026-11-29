@@ -5,7 +5,7 @@ Front-end estático + API serverless (Node) + Postgres. Login próprio por usuá
 
 ## O que tem
 Dashboard · Meus Quadros (Kanban com arrastar e soltar) · Departamentos · Desenvolvimento · Central de Sugestões · Relatórios · Equipe · Configurações · Notificações · tema escuro/claro.
-Níveis de acesso: **Administrador, Gestor, Líder, Membro** — validados **no servidor** a cada escrita.
+Cargos: **Diretoria** (tudo; aprova sugestões), **Coordenador** (gerencia o próprio departamento e vota), **Administração** (vê quadros do departamento e gerais, atualiza as próprias tarefas, comenta e vota) — validados **no servidor** a cada escrita.
 
 ## Publicar na Vercel (passo a passo)
 
@@ -16,7 +16,7 @@ Níveis de acesso: **Administrador, Gestor, Líder, Membro** — validados **no 
 4. **Segredo da sessão:** em **Settings → Environment Variables**, crie `SESSION_SECRET` com um valor longo e aleatório
    (`openssl rand -base64 32`). Marque Production, Preview e Development.
 5. **Redeploy** (Deployments → ⋯ → Redeploy) para as variáveis valerem.
-6. Abra a URL do projeto. No primeiro acesso aparece **"Criar administrador"**: esse cadastro vira o Administrador.
+6. Abra a URL do projeto. No primeiro acesso aparece **"Criar administrador"**: esse cadastro vira a Diretoria.
 7. Em **Equipe → Novo integrante**, crie o acesso de cada pessoa (usuário + senha temporária). Ela troca a senha no primeiro login.
    Em **Departamentos → Criar estrutura sugerida** você cria de uma vez departamentos, quadros e etiquetas típicos de GTA RP.
 
@@ -32,7 +32,7 @@ npm test             # testes da API (permissões, login, sincronização, arqui
 ## Segurança
 - Senhas com **scrypt** + sal individual; nunca ficam em texto. Sessão em cookie **HttpOnly, Secure, SameSite=Lax**, assinada (HMAC) e invalidada ao trocar a senha ou remover o usuário.
 - Bloqueio progressivo contra tentativas de senha (por usuário e por IP); o login não revela se um usuário existe.
-- **Permissões no servidor:** cada escrita passa por `server/policy.js`. Membros só veem quadros do seu departamento (o servidor nem envia os outros).
+- **Permissões no servidor:** cada escrita passa por `server/policy.js`. Coordenador e Administração só veem quadros do seu departamento (o servidor nem envia os outros).
 - Proteção contra CSRF (cabeçalho obrigatório + SameSite), CSP restritiva e demais cabeçalhos em `vercel.json`.
 - Arquivos anexados exigem login; só imagens PNG/JPG/GIF/WebP abrem inline — o resto é sempre baixado.
 

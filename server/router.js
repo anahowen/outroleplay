@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const { getDb } = require('./db');
 const A = require('./auth');
-const { POLICY, Forbidden, Invalid, ID_RE, ROLES, isMgr, visibleBoard } = require('./policy');
+const { POLICY, Forbidden, Invalid, ID_RE, ROLES, isAdm, visibleBoard } = require('./policy');
 
 const COLLS = Object.keys(POLICY);
 const MAX_JSON = 1_000_000, MAX_FILE = 4 * 1024 * 1024;
@@ -39,7 +39,10 @@ async function currentActor(req, db) {
   if (!r || r.pw_ver !== t.v) return null;
   const m = r.member ? asJson(r.member) : null;
   if (!m || m.active === false) return null;
-  return { id: r.id, username: r.username, mustChange: r.must_change, role: ROLES.includes(m.role) ? m.role : 'member', departmentId: m.departmentId || null, led: asJson(r.led) || [], member: m };
+  const role = ROLES.includes(m.role) ? m.role : 'leader'; // contas antigas sem cargo válido ficam com o menor acesso
+  const led = asJson(r.led) || [];
+  const managed = role === 'manager' ? [...new Set([m.departmentId, ...led].filter(Boolean))] : [];
+  return { id: r.id, username: r.username, mustChange: r.must_change, role, departmentId: m.departmentId || null, managed, member: m };
 }
 async function requireActor(req, db) { const a = await currentActor(req, db); if (!a) throw new HttpError(401, 'Sessão expirada. Entre novamente.', 'unauthorized'); return a; }
 
@@ -66,7 +69,11 @@ async function applyWrite(db, actor, { op, c, id, data }) {
   const getDoc = getDocFn(db), existing = await getDoc(c, id);
   if (op === 'update' && !existing) throw new HttpError(404, 'Documento não encontrado.', 'not_found');
   const final = await POLICY[c]({ actor, op, id, data: data || {}, existing, getDoc });
-  return final === null ? delDoc(db, c, id) : putDoc(db, c, id, final);
+  if (final !== null) return putDoc(db, c, id, final);
+  // exclusão em cascata (feita no servidor, já autorizada acima): votos/comentários de sugestões e comentários de cartões
+  if (c === 'suggestions') await db.query(`DELETE FROM gtarp_docs WHERE (coll = 'votes' AND data->>'sid' = $1) OR (coll = 'comments' AND data->>'parentType' = 'suggestion' AND data->>'parentId' = $1)`, [id]);
+  if (c === 'cards') await db.query(`DELETE FROM gtarp_docs WHERE coll = 'comments' AND data->>'parentType' = 'card' AND data->>'parentId' = $1`, [id]);
+  return delDoc(db, c, id);
 }
 
 async function syncData(db, actor) {
@@ -147,7 +154,7 @@ async function handler(req, res) {
       const ok = u ? await A.verifyPassword(pw, u.pw_hash) : (await A.fakeVerify(pw), false);
       if (!ok) { await recordFail(db, keys); throw new HttpError(401, 'Usuário ou senha inválidos.', 'bad_credentials'); }
       const m = await getDocFn(db)('members', u.id);
-      if (!m || m.active === false) throw new HttpError(403, 'Esta conta foi desativada. Fale com um administrador.', 'disabled');
+      if (!m || m.active === false) throw new HttpError(403, 'Esta conta foi desativada. Fale com a Diretoria.', 'disabled');
       await clearFails(db, keys);
       A.setCookie(res, req, A.makeToken(u.id, u.pw_ver));
       return send(res, 200, { id: u.id, username: u.username, mustChange: u.must_change });
@@ -169,10 +176,9 @@ async function handler(req, res) {
       return send(res, 200, { ok: true });
     }
     if (r === 'users' && method === 'POST') {
-      if (!isMgr(actor)) throw new Forbidden();
+      if (!isAdm(actor)) throw new Forbidden('Apenas a Diretoria cria contas.');
       const b = await readJson(req), name = cleanName(b.name), username = cleanUser(b.username), pw = cleanPw(b.password);
-      const role = ROLES.includes(b.role) ? b.role : 'member';
-      if (role === 'admin' && actor.role !== 'admin') throw new Forbidden('Apenas administradores criam administradores.');
+      const role = ROLES.includes(b.role) ? b.role : 'leader';
       const dept = b.departmentId ? String(b.departmentId) : null;
       if (dept && !(await getDocFn(db)('departments', dept))) throw new Invalid('Departamento inexistente.');
       const id = newId();
@@ -185,7 +191,7 @@ async function handler(req, res) {
     if ((m = r.match(/^users\/([^/]+)\/password$/)) && method === 'POST') {
       const target = await getDocFn(db)('members', m[1]);
       if (!target) throw new HttpError(404, 'Usuário não encontrado.');
-      if (!(actor.role === 'admin' || (actor.role === 'manager' && target.role !== 'admin'))) throw new Forbidden();
+      if (!isAdm(actor)) throw new Forbidden();
       const pw = cleanPw((await readJson(req)).password);
       await db.query('UPDATE gtarp_users SET pw_hash = $1, pw_ver = pw_ver + 1, must_change = true WHERE id = $2', [await A.hashPassword(pw), m[1]]);
       return send(res, 200, { ok: true });
@@ -194,7 +200,7 @@ async function handler(req, res) {
       const target = await getDocFn(db)('members', m[1]);
       if (!target) throw new HttpError(404, 'Usuário não encontrado.');
       if (m[1] === actor.id) throw new Forbidden('Você não pode remover a si mesmo.');
-      if (!(actor.role === 'admin' || (actor.role === 'manager' && target.role !== 'admin'))) throw new Forbidden();
+      if (!isAdm(actor)) throw new Forbidden();
       await db.query('DELETE FROM gtarp_users WHERE id = $1', [m[1]]);
       const v = await putDoc(db, 'members', m[1], { ...target, active: false, departmentId: null });
       return send(res, 200, { ok: true, v });

@@ -81,7 +81,7 @@ const PALETTE = ['#7C8DA6', '#7FA08A', '#B59A6A', '#A67C7C', '#8E7CA6', '#6FA3A0
 const PRIORITIES = { baixa: 'Baixa', media: 'Média', alta: 'Alta', urgente: 'Urgente' };
 const PRIO_PILL = { baixa: '', media: 'info', alta: 'warn', urgente: 'bad' };
 const KINDS = { todo: 'A fazer', doing: 'Em andamento', review: 'Em revisão', done: 'Concluído' };
-const ROLES = { admin: 'Administrador', manager: 'Gestor', leader: 'Líder', member: 'Membro' };
+const ROLES = { admin: 'Diretoria', manager: 'Coordenador', leader: 'Administração' };
 const DEV_TYPES = { sistema: 'Novo sistema', atualizacao: 'Atualização', bug: 'Correção de bug', melhoria: 'Melhoria', implementacao: 'Implementação', teste: 'Teste / Homologação' };
 const DEV_STATUS = { backlog: 'Backlog', andamento: 'Em andamento', teste: 'Em teste', homologacao: 'Homologação', concluido: 'Concluído' };
 const DEV_PILL = { backlog: '', andamento: 'info', teste: 'warn', homologacao: 'warn', concluido: 'ok' };
@@ -134,26 +134,27 @@ const avs = (ids, max = 3) => {
 // ---------- papéis e permissões ----------
 function roleOf(id) {
   const r = (S.members[id] || {}).role;
-  return ROLES[r] ? r : 'member';
+  return ROLES[r] ? r : 'leader';
 }
 const myRole = () => roleOf(S.me.id);
 const isAdm = () => myRole() === 'admin';
-const isMgr = () => myRole() === 'admin' || myRole() === 'manager';
+const isCoord = () => myRole() === 'manager';
+const isMgr = isAdm; // gestão global (tudo) = Diretoria
 const myDept = () => (S.members[S.me.id] || {}).departmentId || null;
 const ledDepts = () => Object.values(S.departments).filter(d => d.leaderId === S.me.id).map(d => d.id);
-const isLeader = () => myRole() === 'leader' || ledDepts().length > 0;
-const canManageDept = id => isMgr() || (isLeader() && ledDepts().includes(id));
-const canCreateBoard = () => isMgr() || isLeader();
-const canSeeBoard = b => isMgr() || !b.departmentId || b.departmentId === myDept() || ledDepts().includes(b.departmentId);
+// Coordenador gerencia o próprio departamento (e os que ele é responsável)
+const managedDepts = () => isCoord() ? [...new Set([myDept(), ...ledDepts()].filter(Boolean))] : [];
+const canManageDept = id => isAdm() || (!!id && managedDepts().includes(id));
+const canCreateBoard = () => isAdm() || isCoord();
+const canSeeBoard = b => isAdm() || !b.departmentId || b.departmentId === myDept() || managedDepts().includes(b.departmentId);
 const cardDept = c => c.departmentId || (S.boards[c.boardId] || {}).departmentId || null;
 function canEditCard(c) {
   if (!S.canWrite) return false;
-  if (isMgr()) return true;
-  if (isLeader() && ledDepts().includes(cardDept(c))) return true;
+  if (canManageDept(cardDept(c))) return true;
   return (c.assignees || []).includes(S.me.id) || c.createdBy === S.me.id;
 }
-const canDeleteCard = c => S.canWrite && (isMgr() || (isLeader() && ledDepts().includes(cardDept(c))) || c.createdBy === S.me.id);
-const canModerate = () => isMgr();
+const canDeleteCard = c => S.canWrite && (canManageDept(cardDept(c)) || c.createdBy === S.me.id);
+const canModerate = () => isAdm(); // só a Diretoria aprova/rejeita/encaminha sugestões
 
 // ---------- consultas de domínio ----------
 const boardsList = () => Object.values(S.boards).filter(canSeeBoard).sort(by(b => (b.name || '').toLowerCase()));

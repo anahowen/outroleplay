@@ -2,8 +2,8 @@
 /* ============================================================
    DEPARTAMENTOS, EQUIPE, CONFIGURAÇÕES
    ============================================================ */
-const roleLabel = id => { const r = roleOf(id); if (r === 'member' && Object.values(S.departments).some(d => d.leaderId === id)) return ROLES.leader; return ROLES[r]; };
-const rolePill = id => { const r = roleOf(id), lead = r === 'member' && Object.values(S.departments).some(d => d.leaderId === id); return `<span class="pill ${r === 'admin' ? 'warn' : r === 'manager' ? 'info' : r === 'leader' || lead ? 'ok' : ''}">${esc(roleLabel(id))}</span>`; };
+const roleLabel = id => ROLES[roleOf(id)];
+const rolePill = id => { const r = roleOf(id); return `<span class="pill ${r === 'admin' ? 'warn' : r === 'manager' ? 'info' : 'ok'}">${esc(roleLabel(id))}</span>`; };
 const deptMembers = id => membersList().filter(m => m.departmentId === id);
 function deptStats(id) {
   const cs = visibleCards().filter(c => cardDept(c) === id);
@@ -21,10 +21,10 @@ V.departments = () => {
     const st = deptStats(d.id), mem = deptMembers(d.id).length;
     return `<div class="card dept-tile" data-act="goDept" data-id="${esc(d.id)}"><div class="strip" style="background:${esc(d.color || '#8A8F98')}"></div>
       <h4>${esc(d.name)}</h4><p>${esc(d.description || 'Sem descrição.')}</p>
-      <div class="item" style="margin-bottom:14px">${d.leaderId ? `${avatar(d.leaderId, 's')}<div class="grow"><div class="t" style="font-size:13px">${esc(nameOf(d.leaderId))}</div><div class="s">Líder</div></div>` : `<div class="s">Sem líder definido</div>`}</div>
+      <div class="item" style="margin-bottom:14px">${d.leaderId ? `${avatar(d.leaderId, 's')}<div class="grow"><div class="t" style="font-size:13px">${esc(nameOf(d.leaderId))}</div><div class="s">Coordenador</div></div>` : `<div class="s">Sem coordenador definido</div>`}</div>
       <div class="bar" style="margin-bottom:8px"><i style="width:${st.pct}%"></i></div>
       <div class="item s" style="justify-content:space-between"><span>${plural(mem, 'integrante', 'integrantes')}</span><span>${st.done}/${st.total} tarefas</span>${st.late ? `<span class="pill bad">${st.late} atrasada${st.late > 1 ? 's' : ''}</span>` : ''}</div></div>`;
-  }).join('')}</div>` : empty('Nenhum departamento ainda', isMgr() ? 'Crie departamentos para organizar a equipe do servidor.' : 'Peça a um gestor para criar os departamentos.',
+  }).join('')}</div>` : empty('Nenhum departamento ainda', isMgr() ? 'Crie departamentos para organizar a equipe do servidor.' : 'Peça à Diretoria para criar os departamentos.',
     isAdm() ? `<button class="btn primary" data-act="seedStructure">Criar estrutura sugerida</button> <button class="btn" data-act="newDept">Novo departamento</button>` : '')}</div>`;
 };
 ACT.goDept = el => { location.hash = 'department-' + el.dataset.id; };
@@ -42,7 +42,7 @@ V.department = () => {
   <div class="grid g-main">
     <div style="display:grid;gap:16px;align-content:start">
       <div class="card panel"><h3>${ic('team', 'sm')} Integrantes<span class="sub">${mem.length}</span></h3>
-        ${d.leaderId ? `<div class="item" style="padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:4px">${avatar(d.leaderId, 'l')}<div class="grow"><div class="t">${esc(nameOf(d.leaderId))}</div><div class="s">Líder do departamento</div></div><span class="pill ok">Líder</span></div>` : ''}
+        ${d.leaderId ? `<div class="item" style="padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:4px">${avatar(d.leaderId, 'l')}<div class="grow"><div class="t">${esc(nameOf(d.leaderId))}</div><div class="s">Coordenador do departamento</div></div><span class="pill info">Coordenador</span></div>` : ''}
         ${mem.length ? `<div class="list">${mem.map(m => `<div class="item">${avatar(m.id)}<div class="grow"><div class="t">${esc(nameOf(m.id))}</div><div class="s">${esc(m.cargo || 'Sem cargo definido')}</div></div>${rolePill(m.id)}${manage ? `<button class="icon-btn" data-act="deptRemove" data-id="${esc(m.id)}" title="Remover do departamento">${ic('x', 'sm')}</button>` : ''}</div>`).join('')}</div>` : `<div class="faint" style="padding:12px 0">Nenhum integrante neste departamento.</div>`}
         ${manage && outside.length ? `<div class="row" style="margin-top:12px"><select id="dept-add">${memberOpts('', 'Adicionar integrante…').replace('<option value="">', '<option value="">')}</select><button class="btn" style="flex:none" data-act="deptAdd" data-id="${esc(d.id)}">Adicionar</button></div>` : ''}</div>
       <div class="card panel"><h3>${ic('clock', 'sm')} Histórico de atividades</h3>
@@ -62,7 +62,7 @@ M.dept = p => {
   return { cls: '', html: `${dlgHead(d ? 'Editar departamento' : 'Novo departamento')}<div class="dlg-body" data-form>
     <div class="field"><label class="f">Nome</label><input type="text" name="name" maxlength="50" value="${esc(d ? d.name : '')}" data-autofocus></div>
     <div class="field"><label class="f">Descrição</label><textarea name="desc" maxlength="300" style="min-height:70px">${esc(d ? d.description || '' : '')}</textarea></div>
-    <div class="field"><label class="f">Líder responsável</label><select name="leader">${memberOpts(d && d.leaderId, 'Sem líder')}</select></div>
+    <div class="field"><label class="f">Coordenador responsável</label><select name="leader">${memberOpts(d && d.leaderId, 'Sem coordenador')}</select></div>
     <div class="field"><label class="f">Cor</label>${swatches(colr, 'deptColor')}</div></div>
     <div class="dlg-foot"><button class="btn" data-act="closeModal">Cancelar</button><button class="btn primary" data-act="deptSave" data-id="${esc(d ? d.id : '')}">Salvar</button></div>` };
 };
@@ -103,7 +103,7 @@ M.board = p => { const r = _mBoard(p); if (p.dept && !p.id) r.html = r.html.repl
 V.team = () => {
   const f = S.f.team; let list = membersList(); if (f.dept) list = list.filter(m => m.departmentId === f.dept);
   const hint = '';
-  return `<div class="page"><div class="page-head"><div><h2>Equipe</h2><p>${plural(membersList().length, 'integrante', 'integrantes')} · clique em um perfil para ver o histórico.</p></div>${isMgr() ? `<button class="btn primary" data-act="newAccount">${ic('plus', 'sm')} Novo integrante</button>` : ''}</div>
+  return `<div class="page"><div class="page-head"><div><h2>Equipe</h2><p>${plural(membersList().length, 'integrante', 'integrantes')} · clique em um perfil para ver o histórico.</p></div>${isAdm() ? `<button class="btn primary" data-act="newAccount">${ic('plus', 'sm')} Novo integrante</button>` : ''}</div>
   ${hint}<div class="toolbar"><select data-chg="teamF">${deptOpts(f.dept, 'Todos os departamentos')}</select></div>
   ${list.length ? `<div class="grid g4">${list.map(m => {
     const cs = visibleCards().filter(c => (c.assignees || []).includes(m.id)), open = cs.filter(c => kindOf(c) !== 'done').length;
@@ -116,10 +116,10 @@ CHG.teamF = el => { S.f.team.dept = el.value; render(true); };
 ACT.openMember = el => openModal('member', { id: el.dataset.id });
 M.member = p => {
   const m = S.members[p.id]; if (!m) return null;
-  const self = m.id === S.me.id, canProfile = self || isMgr(), canDept = isMgr() || (isLeader() && (!m.departmentId || ledDepts().includes(m.departmentId)));
+  const self = m.id === S.me.id, canProfile = self || isAdm(), canDept = isAdm() || (isCoord() && !self && roleOf(m.id) !== 'admin' && (!m.departmentId || managedDepts().includes(m.departmentId)));
   const cs = visibleCards().filter(c => (c.assignees || []).includes(m.id)), done = cs.filter(c => kindOf(c) === 'done').length, late = cs.filter(isLate).length;
   const acts = S.activity.filter(a => a.by === m.id).slice(0, 15);
-  const canRole = isAdm() && !self, canReset = !self && (isAdm() || (isMgr() && roleOf(m.id) !== 'admin'));
+  const canRole = isAdm() && !self, canReset = !self && isAdm();
   return { cls: 'mid', live: true, html: `${dlgHead('Perfil')}<div class="dlg-body">
     <div class="item" style="margin-bottom:18px">${avatar(m.id, 'xl')}<div class="grow"><h3 style="font-size:18px">${esc(nameOf(m.id))}</h3><div class="muted">${esc(m.cargo || 'Sem cargo definido')}</div><div style="margin-top:6px">${rolePill(m.id)}</div></div></div>
     <div class="grid g3" style="margin-bottom:18px">${stat('Atribuídas', cs.length, 'total', 'var(--info)')}${stat('Concluídas', done, 'entregues', 'var(--ok)')}${stat('Atrasadas', late, 'em aberto', 'var(--bad)')}</div>
@@ -129,7 +129,7 @@ M.member = p => {
     <div class="field"><label class="f">Departamento</label><select data-chg="memDept" data-id="${esc(m.id)}" ${canDept ? '' : 'disabled'}>${deptOpts(m.departmentId, 'Sem departamento')}</select></div></div>
     ${canRole ? `<div class="field"><label class="f">Nível de acesso</label><select data-chg="memRole" data-id="${esc(m.id)}">${optList(ROLES, roleOf(m.id))}</select></div>` : ''}
     <div class="sec"><h4>Histórico de atividades</h4>${acts.length ? `<div class="list">${acts.map(a => `<div class="item"><div class="grow" style="white-space:normal"><span class="muted">${esc(a.text)}</span></div><span class="s">${ago(a.at)}</span></div>`).join('')}</div>` : `<div class="faint">Nenhuma atividade registrada.</div>`}</div></div>
-    ${isMgr() && !self ? `<div class="dlg-foot"><button class="btn danger" style="margin-right:auto" data-act="memRemove" data-id="${esc(m.id)}">Remover da equipe</button>${canReset ? `<button class="btn" data-act="pwReset" data-id="${esc(m.id)}">Redefinir senha</button>` : ''}<button class="btn" data-act="closeModal">Fechar</button></div>` : ''}` };
+    ${isAdm() && !self ? `<div class="dlg-foot"><button class="btn danger" style="margin-right:auto" data-act="memRemove" data-id="${esc(m.id)}">Remover da equipe</button>${canReset ? `<button class="btn" data-act="pwReset" data-id="${esc(m.id)}">Redefinir senha</button>` : ''}<button class="btn" data-act="closeModal">Fechar</button></div>` : ''}` };
 };
 CHG.memCargo = el => run(() => col('members').doc(el.dataset.id).update({ cargo: el.value.trim() }), 'Cargo atualizado');
 CHG.memDept = el => run(() => col('members').doc(el.dataset.id).update({ departmentId: el.value || null }), 'Departamento atualizado');
@@ -158,10 +158,9 @@ V.settings = () => {
     <div class="item" style="flex-wrap:wrap;gap:8px;margin-bottom:${canLbl ? 14 : 0}px">${Object.values(S.labels).map(l => `<span class="pill" style="padding:3px 4px 3px 4px;gap:6px">${labelChip(l)}${canLbl ? `<button class="icon-btn" style="width:22px;height:22px" data-act="lblRename" data-id="${esc(l.id)}" aria-label="Renomear">${ic('edit', 'sm')}</button><button class="icon-btn" style="width:22px;height:22px" data-act="lblDelete" data-id="${esc(l.id)}" aria-label="Excluir">${ic('x', 'sm')}</button>` : ''}</span>`).join('') || '<span class="faint">Nenhuma etiqueta criada.</span>'}</div>
     ${canLbl ? `<div class="row" style="align-items:center"><input type="text" id="set-lbl" maxlength="24" placeholder="Nova etiqueta" data-enter="lblAddSet"><div style="flex:none">${swatches(S.f.lblColor || PALETTE[0], 'lblColorSet')}</div><button class="btn" style="flex:none" data-act="lblAddSet">Criar</button></div>` : ''}</div>
   <div class="card panel"><h3>${ic('team', 'sm')} Níveis de acesso</h3><div class="scroll-x"><table class="tbl"><thead><tr><th>Nível</th><th>O que pode fazer</th></tr></thead><tbody>
-    <tr><td>${ROLES.admin}</td><td class="muted">Acesso completo: departamentos, quadros, papéis, sugestões, etiquetas e configurações.</td></tr>
-    <tr><td>${ROLES.manager}</td><td class="muted">Gerencia departamentos, quadros e todas as tarefas; modera sugestões.</td></tr>
-    <tr><td>${ROLES.leader}</td><td class="muted">Gerencia o próprio departamento: integrantes, quadros e tarefas do departamento.</td></tr>
-    <tr><td>${ROLES.member}</td><td class="muted">Vê os quadros do seu departamento e gerais; atualiza tarefas atribuídas a si ou criadas por si; comenta e vota.</td></tr></tbody></table></div></div></div>`;
+    <tr><td>${ROLES.admin}</td><td class="muted">Acesso completo: departamentos, quadros, contas, cargos, etiquetas e configurações. Aprova, rejeita e encaminha sugestões para desenvolvimento.</td></tr>
+    <tr><td>${ROLES.manager}</td><td class="muted">Gerencia o próprio departamento: integrantes, quadros e tarefas do departamento. Pode votar e comentar nas sugestões.</td></tr>
+    <tr><td>${ROLES.leader}</td><td class="muted">Vê os quadros do seu departamento e gerais; atualiza tarefas atribuídas a si ou criadas por si; comenta e vota.</td></tr></tbody></table></div></div></div>`;
 };
 ACT.setTheme = el => { applyTheme(el.dataset.v); render(true); };
 CHG.srvName = el => run(() => col('settings').doc('app').set({ name: el.value.trim() }), 'Nome atualizado');
