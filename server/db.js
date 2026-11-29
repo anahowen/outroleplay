@@ -49,7 +49,7 @@ async function create() {
     const pool = new Pool({ connectionString: clean, max: 1, idleTimeoutMillis: 10000, connectionTimeoutMillis: 8000, ssl: { rejectUnauthorized: false } });
     return { kind: 'pg', query: async (text, params = []) => (await pool.query(text, params)).rows };
   }
-  if (process.env.VERCEL) throw new Error('DATABASE_URL não configurada. Conecte um banco Neon ao projeto (veja o README).');
+  if (process.env.VERCEL) throw new Error('DATABASE_URL não configurada. Defina DATABASE_URL com a string do Supabase (Transaction pooler) — veja o README.');
   const { PGlite } = await import('@electric-sql/pglite');
   const pg = process.env.PGLITE_DIR === 'memory' ? new PGlite() : new PGlite(process.env.PGLITE_DIR || '.data/pglite');
   await pg.waitReady;

@@ -54,3 +54,10 @@ server/db.js         Postgres (Neon em produção, PGlite local) e criação das
 public/              front-end (HTML/CSS/JS puros, sem build)
 test/api.test.js     testes automatizados
 ```
+
+
+## Usando Supabase como banco
+
+1. No Supabase: **Connect → Transaction pooler** e copie a string de conexão (`postgresql://postgres.xxxx:SENHA@...pooler.supabase.com:6543/postgres`).
+2. Na Vercel: **Settings → Environment Variables** → crie `DATABASE_URL` com essa string (Production e Preview).
+3. Faça **Redeploy**. As tabelas usam o prefixo `gtarp_` e são criadas sozinhas (RLS ligado, sem políticas públicas: só o servidor acessa).
