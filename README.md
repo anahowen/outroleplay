@@ -46,7 +46,7 @@ A Vercel não mantém conexões persistentes, então o app consulta uma versão 
 
 ## Estrutura
 ```
-api/[...path].js     função serverless única (todas as rotas /api/*)
+api/index.js     função serverless única (todas as rotas /api/*)
 server/router.js     rotas: auth, usuários, sincronização, escrita, arquivos
 server/policy.js     regras de permissão por coleção
 server/auth.js      scrypt, sessão assinada, cookies
